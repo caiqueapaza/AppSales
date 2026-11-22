@@ -30,10 +30,12 @@ if (string.IsNullOrWhiteSpace(key))
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 .AddJwtBearer(options =>
 {
+    var validationKey = builder.Configuration["Jwt:Key"]!;
+
     options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(validationKey)),
         ValidateIssuer = false,
         ValidateAudience = false,
         ValidateLifetime = true,

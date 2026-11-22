@@ -16,7 +16,7 @@ namespace APISales.Application.DTOs.Sales
         [Range(1, int.MaxValue)]
         public int Quantity { get; set; } = 1;
 
-        [Range(0.01, double.MaxValue)]
+        [Range(0, double.MaxValue)]
         public decimal UnitPrice { get; set; }
 
         [StringLength(500)]

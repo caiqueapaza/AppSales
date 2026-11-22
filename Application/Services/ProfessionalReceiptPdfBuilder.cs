@@ -42,7 +42,7 @@ namespace APISales.Application.Services
             var discountAmount = Math.Max(sale.DiscountAmount, 0);
             var finalTotal = Math.Max(totalRepairs - discountAmount, 0);
             var remainingAmount = Math.Max(finalTotal - amountPaid, 0);
-            var contacts = string.Join(" - ", new[] { options.StoreAddress, options.StorePhone, options.StoreEmail }
+            var contacts = string.Join(" - ", new[] { options.StoreAddress, options.StorePhone }
                 .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()));
 
             byte[]? storeLogoBytes = null;
@@ -74,12 +74,9 @@ namespace APISales.Application.Services
                                     else
                                         container.Width(34).Height(22).Background("#4e20f1").AlignCenter().AlignMiddle().Text("KS").FontColor(Colors.White).SemiBold().FontSize(10);
                                 });
-                                row.RelativeItem().AlignMiddle().Column(title =>
-                                {
-                                    title.Item().Text(options.StoreName).SemiBold().FontColor("#312e81").FontSize(11);
-                                    title.Item().Text($"{options.ReceiptTitle} #{sale.Id}").SemiBold().FontColor("#f14e20").FontSize(11);
-                                });
+                                row.RelativeItem().AlignMiddle().Text(options.StoreName).SemiBold().FontColor("#312e81").FontSize(11);
                             });
+                            header.Item().Text(ReceiptServiceText.FormatOrderHeading(sale, options.ReceiptTitle)).SemiBold().FontColor("#f14e20").FontSize(11);
                             if (!string.IsNullOrWhiteSpace(contacts))
                                 header.Item().Text(contacts).FontSize(8.5f).FontColor("#52606d");
                         });
@@ -88,7 +85,7 @@ namespace APISales.Application.Services
                         {
                             meta.Spacing(2);
                             meta.Item().Text($"{customerName} - Tel.: {customerPhone}").SemiBold().FontSize(9);
-                            meta.Item().Text(BuildReceiptDateLine(sale, status, culture)).SemiBold().FontColor("#4e20f1");
+                            meta.Item().Text(BuildReceiptDateLine(sale, culture)).SemiBold().FontColor("#4e20f1");
                             if (string.Equals(status, "PRONTA PARA RETIRADA", StringComparison.OrdinalIgnoreCase))
                                 meta.Item().Text("Status: pronta para retirada").SemiBold().FontColor("#16a34a");
                             else if (string.Equals(status, "ENTREGUE", StringComparison.OrdinalIgnoreCase))
@@ -119,12 +116,10 @@ namespace APISales.Application.Services
                                     itemCol.Spacing(2);
                                     var category = string.IsNullOrWhiteSpace(entryItem.Category?.Name) ? $"Item #{entryItem.Id}" : entryItem.Category!.Name!;
                                     var audience = FormatAudienceType(entryItem.AudienceType);
-                                    var entryDescription = string.IsNullOrWhiteSpace(entryItem.ConditionNotes) ? "-" : entryItem.ConditionNotes!.Trim();
                                     var services = (entryItem.Services ?? new List<SaleEntryItemService>()).ToList();
                                     var entryTotal = services.Sum(service => service.UnitPrice * Math.Max(service.Quantity, 1));
 
                                     itemCol.Item().Text($"{category} - {audience}").SemiBold().FontColor("#4e20f1").FontSize(11);
-                                    itemCol.Item().Text($"Entrada: {entryDescription}").FontColor("#52606d");
 
                                     if (services.Count == 0)
                                     {
@@ -135,17 +130,10 @@ namespace APISales.Application.Services
                                         foreach (var service in services)
                                         {
                                             var serviceName = string.IsNullOrWhiteSpace(service.ServiceItem?.Name) ? $"Servico #{service.Id}" : service.ServiceItem!.Name!;
-                                            var serviceDescription = BuildServiceDescription(service);
-                                            var lineTotal = service.UnitPrice * Math.Max(service.Quantity, 1);
-                                            var serviceStatus = BuildServiceStatusText(service.ItemStatus);
-                                            itemCol.Item().PaddingTop(2).Row(serviceRow =>
-                                            {
-                                                serviceRow.RelativeItem().Text(serviceName).SemiBold();
-                                                serviceRow.AutoItem().Text(lineTotal.ToString("C2", culture)).SemiBold().FontColor("#1f2933");
-                                            });
-                                            itemCol.Item().Text(JoinParts(FormatActionType(service.ActionType), FormatServiceQuantity(service), serviceStatus));
+                                            var serviceDescription = ReceiptServiceText.FormatDescription(service);
+                                            itemCol.Item().PaddingTop(2).Text(serviceName).SemiBold();
                                             if (!string.IsNullOrWhiteSpace(serviceDescription))
-                                                itemCol.Item().Text($"Obs.: {serviceDescription}").FontColor("#52606d");
+                                                itemCol.Item().Text(serviceDescription).FontColor("#52606d");
                                         }
                                     }
 
@@ -188,25 +176,9 @@ namespace APISales.Application.Services
             }).GeneratePdf();
         }
 
-        private static string BuildReceiptDateLine(Sale sale, string status, CultureInfo culture)
+        private static string BuildReceiptDateLine(Sale sale, CultureInfo culture)
         {
-            if (string.Equals(status, "ENTREGUE", StringComparison.OrdinalIgnoreCase))
-            {
-                var deliveredAt = GetDeliveredAt(sale);
-                if (deliveredAt.HasValue)
-                    return $"Entregue: {deliveredAt.Value.ToString("dd/MM", culture)} ({deliveredAt.Value.ToString("dddd", culture)})";
-
-                return "Entregue";
-            }
-
-            if (string.Equals(status, "PRONTA PARA RETIRADA", StringComparison.OrdinalIgnoreCase))
-            {
-                var readyAt = GetReadyAt(sale);
-                if (readyAt.HasValue)
-                    return $"Pronto desde: {readyAt.Value.ToString("dd/MM", culture)} ({readyAt.Value.ToString("dddd", culture)})";
-            }
-
-            return $"Entrega prevista: {sale.DeliveryDate.ToString("dd/MM", culture)} ({sale.DeliveryDate.ToString("dddd", culture)})";
+            return $"Início: {sale.CreatedAt.ToString("dd/MM/yyyy", culture)}";
         }
 
         private static List<string> BuildDeliveryDetailLines(Sale sale)
@@ -327,71 +299,6 @@ namespace APISales.Application.Services
         private static string FormatAudienceType(string? audienceType)
             => string.Equals(audienceType, "Child", StringComparison.OrdinalIgnoreCase) ? "Infantil" : "Adulto";
 
-        private static string FormatActionType(string? actionType)
-            => (actionType ?? string.Empty).Trim() switch
-            {
-                "Replacement" => "Troca",
-                "Addition" => "Inclusao",
-                "Removal" => "Remocao",
-                _ => "Ajuste",
-            };
-
-        private static string FormatServiceQuantity(SaleEntryItemService service)
-        {
-            var unit = (service.MeasurementUnit ?? "uni").Trim().ToLowerInvariant();
-            if (unit == "cm" || unit == "m")
-                return ExtractMeasureText(service.RepairDescription, unit) ?? $"{Math.Max(service.Quantity, 1)} {unit}";
-            return $"{Math.Max(service.Quantity, 1)} uni";
-        }
-
-        private static string BuildServiceDescription(SaleEntryItemService service)
-        {
-            var unit = (service.MeasurementUnit ?? "uni").Trim().ToLowerInvariant();
-            return DedupeDescriptionParts(service.RepairDescription, unit);
-        }
-
-        private static string DedupeDescriptionParts(string? value, string? measurementUnit = null)
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            return string.Join(" | ", (value ?? string.Empty)
-                .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(part => !IsMeasureOnlyPart(part, measurementUnit))
-                .Where(part => seen.Add(NormalizeText(part))));
-        }
-
-        private static string? ExtractMeasureText(string? value, string unit)
-        {
-            var parts = (value ?? string.Empty).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            foreach (var part in parts)
-            {
-                var normalized = NormalizeText(part);
-                if (!ContainsMeasurementUnit(normalized, unit))
-                    continue;
-                var marker = part.LastIndexOf(':');
-                var measure = marker >= 0 ? part[(marker + 1)..].Trim() : part.Trim();
-                if (!string.IsNullOrWhiteSpace(measure))
-                    return measure;
-            }
-            return null;
-        }
-
-        private static string NormalizeText(string value)
-            => string.Join(" ", value.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-
-        private static bool IsMeasureOnlyPart(string value, string? unit)
-        {
-            var normalized = NormalizeText(value);
-            var normalizedUnit = (unit ?? string.Empty).Trim().ToLowerInvariant();
-            if (normalizedUnit != "cm" && normalizedUnit != "m")
-                return false;
-
-            return ContainsMeasurementUnit(normalized, normalizedUnit)
-                && (normalized.Contains("barra") || normalized.Contains("gola") || normalized.Contains("medida"));
-        }
-
-        private static bool ContainsMeasurementUnit(string normalizedText, string unit)
-            => normalizedText.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(unit, StringComparer.OrdinalIgnoreCase);
-
         private static string TranslateServiceStatus(string? status)
             => (status ?? string.Empty).Trim() switch
             {
@@ -401,12 +308,6 @@ namespace APISales.Application.Services
                 "Canceled" => "Cancelada",
                 _ => "Recebida",
             };
-
-        private static string? BuildServiceStatusText(string? status)
-            => string.Equals(status, "Ready", StringComparison.OrdinalIgnoreCase) ? "Pronta" : null;
-
-        private static string JoinParts(params string?[] parts)
-            => string.Join(" - ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
 
     }
 }

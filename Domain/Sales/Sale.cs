@@ -57,5 +57,9 @@ namespace APISales.Domain.Sales
         public ICollection<SaleItem> Items { get; set; } = new List<SaleItem>(); // Produtos da venda
         public ICollection<SaleEntryItem> EntryItems { get; set; } = new List<SaleEntryItem>(); // Itens recebidos para reparo
         public ICollection<SalePayment> Payments { get; set; } = new List<SalePayment>();
+        public static bool IsDiscountGreaterThanSubtotal(decimal subtotal, decimal discountAmount)
+        {
+            return discountAmount > subtotal;
+        }
     }
 }

@@ -79,6 +79,9 @@ namespace APISales.Application.Controllers
                 .Include(s => s.EntryItems)
                     .ThenInclude(ei => ei.Services)
                         .ThenInclude(es => es.DeliveredByEmployee)
+                .Include(s => s.EntryItems)
+                    .ThenInclude(ei => ei.Services)
+                        .ThenInclude(es => es.ExecutorEmployee)
                 .FirstOrDefaultAsync(s => s.Id == id);
 
             if (sale is null)
@@ -103,7 +106,7 @@ namespace APISales.Application.Controllers
                 PickupPolicyText = _configuration["Store:PickupPolicyText"] ?? string.Empty,
                 AdjustmentPolicyText = _configuration["Store:AdjustmentPolicyText"] ?? string.Empty,
             };
-            var bytes = CompatibleReceiptPdfBuilder.Build(sale, options);
+            var bytes = ProfessionalReceiptPdfBuilder.Build(sale, options);
             var customerName = sale.Customer?.Name ?? $"cliente-{sale.CustomerId}";
             var fileName = $"{SanitizeFileName(storeName ?? "loja")}-{SanitizeFileName(customerName)}-{sale.Id}.pdf";
             return File(bytes, "application/pdf", fileName);
@@ -200,7 +203,7 @@ namespace APISales.Application.Controllers
             var servicesSubTotal = sale.EntryItems.Sum(ei => ei.Services.Sum(s => s.Quantity * s.UnitPrice));
             var subTotal = productsSubTotal + servicesSubTotal;
 
-            if (dto.DiscountAmount > subTotal)
+            if (Sale.IsDiscountGreaterThanSubtotal(subTotal, dto.DiscountAmount))
                 return BadRequest("O desconto nao pode ser maior que o valor total dos itens.");
 
             if (dto.AmountPaid > subTotal - dto.DiscountAmount)
@@ -223,6 +226,23 @@ namespace APISales.Application.Controllers
             await _context.SaveChangesAsync();
 
             return Ok(_mapper.Map<SaleResponseDto>(sale));
+        }
+
+        [HttpPatch("{id:int}/delivery-date")]
+        public async Task<ActionResult> UpdateDeliveryDate(int id, UpdateSaleDeliveryDateDto dto)
+        {
+            if (dto.DeliveryDate.Year < 1000)
+                return BadRequest("Informe uma data de entrega válida.");
+
+            var sale = await _context.Sales.FindAsync(id);
+            if (sale is null)
+                return NotFound("Venda nao encontrada!");
+
+            sale.DeliveryDate = dto.DeliveryDate;
+            sale.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+
+            return Ok(new { sale.DeliveryDate });
         }
 
         [HttpDelete("{id:int}")]
@@ -386,8 +406,22 @@ namespace APISales.Application.Controllers
 
                 foreach (var service in entryItem.Services)
                 {
-                    if (!await _context.ServiceItens.AnyAsync(s => s.Id == service.ServiceItemId))
+                    var catalogService = await _context.ServiceItens
+                        .Where(s => s.Id == service.ServiceItemId)
+                        .Select(s => new { s.ServiceType, s.Name })
+                        .FirstOrDefaultAsync();
+
+                    if (catalogService is null)
                         return $"Servico {service.ServiceItemId} nao encontrado!";
+
+                    var serviceType = string.IsNullOrWhiteSpace(catalogService.ServiceType)
+                        ? catalogService.Name.Trim()
+                        : catalogService.ServiceType.Trim();
+                    var allowsZeroPrice = string.Equals(serviceType, "Retorno", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(serviceType, "Amostra", StringComparison.OrdinalIgnoreCase);
+
+                    if (service.UnitPrice < 0.01m && (service.UnitPrice != 0 || !allowsZeroPrice))
+                        return $"O valor unitario do servico {service.ServiceItemId} deve ser de pelo menos R$ 0,01.";
 
                     if (service.ExecutorEmployeeId.HasValue && !await _context.Employees.AnyAsync(e => e.Id == service.ExecutorEmployeeId))
                         return $"Executor {service.ExecutorEmployeeId} nao encontrado!";
@@ -540,10 +574,13 @@ namespace APISales.Application.Controllers
 
                         total += lineTotal;
                         lines.Add($"  Servico: {serviceName}");
-                        lines.Add($"  Acao: {FormatActionType(service.ActionType)}");
+                        var serviceQuantity = ReceiptServiceText.FormatQuantity(service);
+                        if (serviceQuantity is not null)
+                            lines.Add($"  {serviceQuantity}");
 
-                        if (!string.IsNullOrWhiteSpace(service.RepairDescription))
-                            lines.Add($"  Reparo: {service.RepairDescription.Trim()}");
+                        var serviceDescription = ReceiptServiceText.FormatDescription(service);
+                        if (!string.IsNullOrWhiteSpace(serviceDescription))
+                            lines.Add($"  Reparo: {serviceDescription}");
 
                         lines.Add($"  Valor: {lineTotal.ToString("C2", culture)}");
                     }
@@ -576,15 +613,6 @@ namespace APISales.Application.Controllers
 
         private static string FormatAudienceType(string? audienceType)
             => string.Equals(audienceType, "Child", StringComparison.OrdinalIgnoreCase) ? "Infantil" : "Adulto";
-
-        private static string FormatActionType(string? actionType)
-            => (actionType ?? string.Empty).Trim() switch
-            {
-                "Replacement" => "Troca",
-                "Addition" => "Inclusao",
-                "Removal" => "Remocao",
-                _ => "Ajuste",
-            };
 
         private static string BuildReceiptStatusLine(Sale sale)
         {

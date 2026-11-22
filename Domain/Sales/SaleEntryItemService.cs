@@ -24,7 +24,7 @@ namespace APISales.Domain.Sales
         public int Quantity { get; set; } = 1;
 
         [Column(TypeName = "decimal(12,2)")]
-        [Range(0.01, double.MaxValue)]
+        [Range(0, double.MaxValue)]
         public decimal UnitPrice { get; set; }
 
         [StringLength(500)]

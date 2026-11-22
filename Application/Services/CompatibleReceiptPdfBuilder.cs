@@ -26,22 +26,24 @@ namespace APISales.Application.Services
             var discountAmount = Math.Max(sale.DiscountAmount, 0);
             var finalTotal = Math.Max(totalRepairs - discountAmount, 0);
             var remainingAmount = Math.Max(finalTotal - amountPaid, 0);
-            var contacts = string.Join(" - ", new[] { options.StoreAddress, options.StorePhone, options.StoreEmail }
+            var contacts = string.Join(" - ", new[] { options.StoreAddress, options.StorePhone }
                 .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()));
 
             writer.DrawLogo(Margin, writer.Y - 28);
             writer.Text(options.StoreName, Margin + 42, writer.Y - 7, 10, "#312e81", bold: true, maxChars: 23);
-            writer.Text($"{options.ReceiptTitle} #{sale.Id}", Margin + 42, writer.Y - 22, 10, "#f14e20", bold: true, maxChars: 23);
-            writer.MoveDown(34);
+            writer.MoveDown(38);
+            writer.Paragraph(ReceiptServiceText.FormatOrderHeading(sale, options.ReceiptTitle), 9m, "#f14e20", maxChars: 40, lineHeight: 11, bold: true);
+            writer.MoveDown(1);
 
             if (!string.IsNullOrWhiteSpace(contacts))
                 writer.Paragraph(contacts, 7.5m, "#52606d", maxChars: 38, lineHeight: 9);
 
             writer.MoveDown(6);
-            writer.FilledRect(Margin, writer.Y - 44, ContentWidth, 44, "#f8f6ff");
+            var metaBottom = writer.Y - 44;
+            writer.FilledRect(Margin, metaBottom, ContentWidth, 44, "#f8f6ff");
             writer.MoveDown(8);
             writer.Paragraph($"{customerName} - Tel.: {customerPhone}", 8.5m, "#1f2933", maxChars: 35, lineHeight: 10, bold: true, insetX: 6);
-            writer.Paragraph(BuildReceiptDateLine(sale, status, culture), 8.5m, "#4e20f1", maxChars: 35, lineHeight: 10, bold: true, insetX: 6);
+            writer.Paragraph(BuildReceiptDateLine(sale, culture), 8.5m, "#4e20f1", maxChars: 35, lineHeight: 10, bold: true, insetX: 6);
             if (string.Equals(status, "PRONTA PARA RETIRADA", StringComparison.OrdinalIgnoreCase))
                 writer.Paragraph("Status: pronta para retirada", 8.5m, "#16a34a", maxChars: 35, lineHeight: 10, bold: true, insetX: 6);
             else if (string.Equals(status, "ENTREGUE", StringComparison.OrdinalIgnoreCase))
@@ -50,7 +52,7 @@ namespace APISales.Application.Services
                 foreach (var line in BuildDeliveryDetailLines(sale))
                     writer.Paragraph(line, 7.5m, "#52606d", maxChars: 35, lineHeight: 9, insetX: 6);
             }
-            writer.MoveDown(8);
+            writer.MoveDown(Math.Max(8, writer.Y - metaBottom + 10));
 
             writer.Text("Itens", Margin, writer.Y, 10, "#1f2933", bold: true);
             writer.MoveDown(14);
@@ -66,12 +68,10 @@ namespace APISales.Application.Services
                     var entryItem = entryItems[i];
                     var category = string.IsNullOrWhiteSpace(entryItem.Category?.Name) ? $"Item #{entryItem.Id}" : entryItem.Category!.Name!;
                     var audience = FormatAudienceType(entryItem.AudienceType);
-                    var entryDescription = string.IsNullOrWhiteSpace(entryItem.ConditionNotes) ? "-" : entryItem.ConditionNotes!.Trim();
                     var itemServices = (entryItem.Services ?? new List<SaleEntryItemService>()).ToList();
                     var entryTotal = itemServices.Sum(service => service.UnitPrice * Math.Max(service.Quantity, 1));
 
                     writer.Paragraph($"{category} - {audience}", 9.5m, "#4e20f1", maxChars: 34, lineHeight: 11, bold: true);
-                    writer.Paragraph($"Entrada: {entryDescription}", 8.5m, "#52606d", maxChars: 37, lineHeight: 10);
 
                     if (itemServices.Count == 0)
                     {
@@ -82,15 +82,10 @@ namespace APISales.Application.Services
                         foreach (var service in itemServices)
                         {
                             var serviceName = string.IsNullOrWhiteSpace(service.ServiceItem?.Name) ? $"Servico #{service.Id}" : service.ServiceItem!.Name!;
-                            var serviceDescription = BuildServiceDescription(service);
-                            var lineTotal = service.UnitPrice * Math.Max(service.Quantity, 1);
-                            var serviceStatus = BuildServiceStatusText(service.ItemStatus);
-
-                            writer.Paragraph(serviceName, 8.5m, "#1f2933", maxChars: 27, lineHeight: 10, bold: true);
-                            writer.Text(lineTotal.ToString("C2", culture), PageWidth - Margin, writer.Y + 10, 8.5m, "#1f2933", bold: true, alignRight: true);
-                            writer.Paragraph(JoinParts(FormatActionType(service.ActionType), FormatServiceQuantity(service), serviceStatus), 8m, "#1f2933", maxChars: 37, lineHeight: 9);
+                            var serviceDescription = ReceiptServiceText.FormatDescription(service);
+                            writer.Paragraph(serviceName, 8.5m, "#1f2933", maxChars: 37, lineHeight: 10, bold: true);
                             if (!string.IsNullOrWhiteSpace(serviceDescription))
-                                writer.Paragraph($"Obs.: {serviceDescription}", 8m, "#52606d", maxChars: 37, lineHeight: 9);
+                                writer.Paragraph(serviceDescription, 8m, "#52606d", maxChars: 37, lineHeight: 9);
                             writer.MoveDown(2);
                         }
                     }
@@ -139,22 +134,9 @@ namespace APISales.Application.Services
         private static decimal EstimatePageHeight(List<SaleEntryItem> entryItems, List<SaleEntryItemService> services)
             => Math.Max(360, 230 + (entryItems.Count * 48) + (services.Count * 45));
 
-        private static string BuildReceiptDateLine(Sale sale, string status, CultureInfo culture)
+        private static string BuildReceiptDateLine(Sale sale, CultureInfo culture)
         {
-            if (string.Equals(status, "ENTREGUE", StringComparison.OrdinalIgnoreCase))
-            {
-                var deliveredAt = GetDeliveredAt(sale);
-                return deliveredAt.HasValue ? $"Entregue: {deliveredAt.Value.ToString("dd/MM", culture)} ({deliveredAt.Value.ToString("dddd", culture)})" : "Entregue";
-            }
-
-            if (string.Equals(status, "PRONTA PARA RETIRADA", StringComparison.OrdinalIgnoreCase))
-            {
-                var readyAt = GetReadyAt(sale);
-                if (readyAt.HasValue)
-                    return $"Pronto desde: {readyAt.Value.ToString("dd/MM", culture)} ({readyAt.Value.ToString("dddd", culture)})";
-            }
-
-            return $"Entrega prevista: {sale.DeliveryDate.ToString("dd/MM", culture)} ({sale.DeliveryDate.ToString("dddd", culture)})";
+            return $"Início: {sale.CreatedAt.ToString("dd/MM/yyyy", culture)}";
         }
 
         private static List<string> BuildDeliveryDetailLines(Sale sale)
@@ -221,59 +203,6 @@ namespace APISales.Application.Services
 
         private static string FormatAudienceType(string? audienceType)
             => string.Equals(audienceType, "Child", StringComparison.OrdinalIgnoreCase) ? "Infantil" : "Adulto";
-
-        private static string FormatActionType(string? actionType)
-            => (actionType ?? string.Empty).Trim() switch { "Replacement" => "Troca", "Addition" => "Inclusao", "Removal" => "Remocao", _ => "Ajuste" };
-
-        private static string FormatServiceQuantity(SaleEntryItemService service)
-        {
-            var unit = (service.MeasurementUnit ?? "uni").Trim().ToLowerInvariant();
-            if (unit == "cm" || unit == "m")
-                return ExtractMeasureText(service.RepairDescription, unit) ?? $"{Math.Max(service.Quantity, 1)} {unit}";
-            return $"{Math.Max(service.Quantity, 1)} uni";
-        }
-
-        private static string BuildServiceDescription(SaleEntryItemService service)
-            => DedupeDescriptionParts(service.RepairDescription, (service.MeasurementUnit ?? "uni").Trim().ToLowerInvariant());
-
-        private static string DedupeDescriptionParts(string? value, string? measurementUnit = null)
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            return string.Join(" | ", (value ?? string.Empty).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(part => !IsMeasureOnlyPart(part, measurementUnit)).Where(part => seen.Add(NormalizeText(part))));
-        }
-
-        private static string? ExtractMeasureText(string? value, string unit)
-        {
-            foreach (var part in (value ?? string.Empty).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                var normalized = NormalizeText(part);
-                if (!ContainsMeasurementUnit(normalized, unit)) continue;
-                var marker = part.LastIndexOf(':');
-                var measure = marker >= 0 ? part[(marker + 1)..].Trim() : part.Trim();
-                if (!string.IsNullOrWhiteSpace(measure)) return measure;
-            }
-            return null;
-        }
-
-        private static string NormalizeText(string value)
-            => string.Join(" ", value.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-
-        private static bool IsMeasureOnlyPart(string value, string? unit)
-        {
-            var normalizedUnit = (unit ?? string.Empty).Trim().ToLowerInvariant();
-            if (normalizedUnit != "cm" && normalizedUnit != "m") return false;
-            var normalized = NormalizeText(value);
-            return ContainsMeasurementUnit(normalized, normalizedUnit) && (normalized.Contains("barra") || normalized.Contains("gola") || normalized.Contains("medida"));
-        }
-
-        private static bool ContainsMeasurementUnit(string normalizedText, string unit)
-            => normalizedText.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(unit, StringComparer.OrdinalIgnoreCase);
-
-        private static string? BuildServiceStatusText(string? status)
-            => string.Equals(status, "Ready", StringComparison.OrdinalIgnoreCase) ? "Pronta" : null;
-
-        private static string JoinParts(params string?[] parts)
-            => string.Join(" - ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
 
         private sealed class PdfContentWriter
         {
