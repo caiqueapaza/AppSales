@@ -23,7 +23,7 @@ namespace APISales.Application.Services
 
     public static class ProfessionalReceiptPdfBuilder
     {
-        private const string PdfFontFamily = "Helvetica";
+        private const string PdfFontFamily = "Lato";
 
         public static byte[] Build(Sale sale, ReceiptPdfOptions options)
         {
