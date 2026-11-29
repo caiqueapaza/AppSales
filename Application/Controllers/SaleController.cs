@@ -331,7 +331,7 @@ namespace APISales.Application.Controllers
                 {
                     Amount = sale.AmountPaid,
                     Method = string.IsNullOrWhiteSpace(sale.PaymentMethod) ? dto.Method.Trim() : sale.PaymentMethod.Trim(),
-                    Note = "Saldo inicial registrado antes do historico de pagamentos.",
+                    Note = SalePayment.UndatedBalanceNote,
                     ReceivedByEmployeeId = TryReadEmployeeIdFromClaims(),
                     PaidAt = DateTime.UtcNow,
                 });

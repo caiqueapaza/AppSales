@@ -7,6 +7,8 @@ namespace APISales.Domain.Sales
     [Table("SalePayments")]
     public class SalePayment
     {
+        public const string UndatedBalanceNote = "Saldo inicial registrado antes do historico de pagamentos.";
+
         [Key]
         public int Id { get; set; }
 

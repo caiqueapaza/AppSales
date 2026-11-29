@@ -1,4 +1,5 @@
 using APISales.Domain.Sales;
+using QuestPDF.Drawing;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -25,9 +26,16 @@ namespace APISales.Application.Services
     {
         private const string PdfFontFamily = "Lato";
 
-        public static byte[] Build(Sale sale, ReceiptPdfOptions options)
+        static ProfessionalReceiptPdfBuilder()
         {
             QuestPDF.Settings.License = LicenseType.Community;
+            // Docker images may have no system fonts available.
+            FontManager.RegisterFontFromEmbeddedResource("ReceiptFonts.Lato-Regular.ttf");
+            FontManager.RegisterFontFromEmbeddedResource("ReceiptFonts.Lato-SemiBold.ttf");
+        }
+
+        public static byte[] Build(Sale sale, ReceiptPdfOptions options)
+        {
             var culture = new CultureInfo("pt-BR");
             var status = BuildReceiptStatusLine(sale);
             var customerName = string.IsNullOrWhiteSpace(sale.Customer?.Name) ? $"Cliente #{sale.CustomerId}" : sale.Customer!.Name!;
