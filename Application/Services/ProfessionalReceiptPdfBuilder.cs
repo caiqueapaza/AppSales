@@ -25,6 +25,7 @@ namespace APISales.Application.Services
     public static class ProfessionalReceiptPdfBuilder
     {
         private const string PdfFontFamily = "Lato";
+        private static readonly TimeZoneInfo StoreTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
 
         static ProfessionalReceiptPdfBuilder()
         {
@@ -93,7 +94,7 @@ namespace APISales.Application.Services
                         {
                             meta.Spacing(2);
                             meta.Item().Text($"{customerName} - Tel.: {customerPhone}").SemiBold().FontSize(9);
-                            meta.Item().Text(BuildReceiptDateLine(sale, culture)).SemiBold().FontColor("#4e20f1");
+                            meta.Item().Text(BuildReceiptDateLine(sale, status, culture)).SemiBold().FontColor("#4e20f1");
                             if (string.Equals(status, "PRONTA PARA RETIRADA", StringComparison.OrdinalIgnoreCase))
                                 meta.Item().Text("Status: pronta para retirada").SemiBold().FontColor("#16a34a");
                             else if (string.Equals(status, "ENTREGUE", StringComparison.OrdinalIgnoreCase))
@@ -184,9 +185,16 @@ namespace APISales.Application.Services
             }).GeneratePdf();
         }
 
-        private static string BuildReceiptDateLine(Sale sale, CultureInfo culture)
+        private static string BuildReceiptDateLine(Sale sale, string status, CultureInfo culture)
         {
-            return $"Início: {sale.CreatedAt.ToString("dd/MM/yyyy", culture)}";
+            if (!string.Equals(status, "PRONTA PARA RETIRADA", StringComparison.OrdinalIgnoreCase))
+                return $"Início: {sale.CreatedAt.ToString("dd/MM/yyyy", culture)}";
+
+            if (GetReadyAt(sale) is not DateTime readyAt)
+                return "Pronto em: data não registrada";
+
+            var storeDate = TimeZoneInfo.ConvertTimeFromUtc(readyAt, StoreTimeZone);
+            return $"Pronto em: {storeDate.ToString("dd/MM/yyyy", culture)}";
         }
 
         private static List<string> BuildDeliveryDetailLines(Sale sale)
@@ -252,7 +260,7 @@ namespace APISales.Application.Services
                 return sale.CompletedAt.Value;
 
             return GetAllServices(sale)
-                .Where(s => s.ReadyAt.HasValue)
+                .Where(s => s.ReadyAt.HasValue && !string.Equals(s.ItemStatus, "Canceled", StringComparison.OrdinalIgnoreCase))
                 .Select(s => (DateTime?)s.ReadyAt!.Value)
                 .Max();
         }

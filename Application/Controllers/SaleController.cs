@@ -161,7 +161,7 @@ namespace APISales.Application.Controllers
                     Amount = sale.AmountPaid,
                     Method = string.IsNullOrWhiteSpace(sale.PaymentMethod) ? "Pix" : sale.PaymentMethod.Trim(),
                     Note = "Pagamento inicial no cadastro da ordem.",
-                    ReceivedByEmployeeId = TryReadEmployeeIdFromClaims(),
+                    ReceivedByEmployeeId = await GetReceivingEmployeeId(),
                     PaidAt = DateTime.UtcNow,
                 });
             }
@@ -332,7 +332,6 @@ namespace APISales.Application.Controllers
                     Amount = sale.AmountPaid,
                     Method = string.IsNullOrWhiteSpace(sale.PaymentMethod) ? dto.Method.Trim() : sale.PaymentMethod.Trim(),
                     Note = SalePayment.UndatedBalanceNote,
-                    ReceivedByEmployeeId = TryReadEmployeeIdFromClaims(),
                     PaidAt = DateTime.UtcNow,
                 });
             }
@@ -342,7 +341,7 @@ namespace APISales.Application.Controllers
                 Amount = dto.Amount,
                 Method = dto.Method.Trim(),
                 Note = dto.Note?.Trim(),
-                ReceivedByEmployeeId = TryReadEmployeeIdFromClaims(),
+                ReceivedByEmployeeId = await GetReceivingEmployeeId(),
                 PaidAt = DateTime.UtcNow,
             });
 
@@ -484,13 +483,15 @@ namespace APISales.Application.Controllers
                 sale.PaymentStatus = "Pending";
         }
 
-        private int? TryReadEmployeeIdFromClaims()
+        private async Task<int?> GetReceivingEmployeeId()
         {
-            var raw = User.Claims.FirstOrDefault(c => c.Type == "employeeId")?.Value
-                ?? User.Claims.FirstOrDefault(c => c.Type == "employee_id")?.Value
-                ?? User.Claims.FirstOrDefault(c => c.Type == "EmployeeId")?.Value;
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+                return null;
 
-            return int.TryParse(raw, out var employeeId) ? employeeId : null;
+            return await _context.Users
+                .Where(user => user.Id == userId)
+                .Select(user => user.EmployeeId)
+                .SingleOrDefaultAsync(HttpContext.RequestAborted);
         }
 
         private static List<string> BuildReceiptLines(
